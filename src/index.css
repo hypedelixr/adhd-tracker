@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@theme {
+  --color-zen-gray: #f4f4f5;
+  --color-zen-dark-gray: #27272a;
+}
+
+:root {
+  --color-zen-blue: #dbeafe;
+  --color-zen-dark-blue: #172554;
+  --color-zen-emerald: #d1fae5;
+  --color-zen-dark-emerald: #064e3b;
+  --color-zen-purple: #f3e8ff;
+  --color-zen-dark-purple: #581c87;
+  --color-zen-amber: #fef3c7;
+  --color-zen-dark-amber: #78350f;
+  --color-zen-rose: #ffe4e6;
+  --color-zen-dark-rose: #4c0519;
+}
+
+@keyframes breathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.45;
+    box-shadow: 0 0 35px 5px rgba(168, 85, 247, 0.35);
+  }
+  50% {
+    transform: scale(1.35);
+    opacity: 0.85;
+    box-shadow: 0 0 55px 20px rgba(236, 72, 153, 0.55);
+  }
+}
+
+.animate-breathe {
+  animation: breathe 8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-breathe {
+    animation: none;
+  }
+}
+
+@keyframes soundwave {
+  0%, 100% { height: 4px; }
+  50% { height: 16px; }
+}
+
+.animate-soundwave-1 { animation: soundwave 1.2s ease-in-out infinite; }
+.animate-soundwave-2 { animation: soundwave 0.8s ease-in-out 0.2s infinite; }
+.animate-soundwave-3 { animation: soundwave 1.5s ease-in-out 0.4s infinite; }
+.animate-soundwave-4 { animation: soundwave 0.9s ease-in-out 0.1s infinite; }
+
+
+
+/* Custom scrollbar styling to make the app premium and modern */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.3);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(156, 163, 175, 0.5);
+}
