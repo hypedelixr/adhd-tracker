@@ -206,14 +206,14 @@ export default function AdhdPlanner() {
 
   const handleAddBlock = async (e) => {
     if (e) e.preventDefault();
-    if (!mindDump.trim()) return;
+    const taskInput = mindDump.trim();
+    if (!taskInput) return;
 
     try {
-      const aiResult = await processScheduleWithAgents(mindDump);
+      const aiResult = await processScheduleWithAgents(taskInput);
       
       // Save state payload to localStorage
       try {
-        const todayStr = new Date().toISOString().split('T')[0];
         const statePayload = {
           ui_state: aiResult.ui_state,
           triage_action: aiResult.triage_action || null,
@@ -222,7 +222,7 @@ export default function AdhdPlanner() {
         };
         localStorage.setItem('adhd_pipeline_state', JSON.stringify(statePayload));
       } catch (e) {
-        console.error(e);
+        console.error("Failed to store pipeline state:", e);
       }
 
       if (aiResult.overflow_dump_drawer) {
@@ -243,37 +243,39 @@ export default function AdhdPlanner() {
 
       const newBlocks = [];
       
-      aiResult.blocks.forEach((block) => {
-        const startMins = nextStartMinutes < 720 ? nextStartMinutes : 60;
-        
-        let colorClass = colorPalettes[0];
-        if (block.colorCategory === 'pastel-blue') colorClass = colorPalettes[0];
-        else if (block.colorCategory === 'pastel-green') colorClass = colorPalettes[1];
-        else if (block.colorCategory === 'pastel-purple') colorClass = colorPalettes[2];
-        else if (block.colorCategory === 'neutral-gray') {
-          colorClass = {
-            light: 'bg-slate-100/90 text-slate-600 border-slate-300/80 border-dashed hover:bg-slate-200/70',
-            dark: 'dark:bg-zinc-900/60 dark:text-zinc-300 dark:border-zinc-700/60 dark:border-dashed dark:hover:bg-zinc-800/60',
-            zen: 'bg-[var(--color-zen-gray)] text-zinc-700 dark:bg-[var(--color-zen-dark-gray)] dark:text-zinc-300 border-zinc-200/40 border-dashed'
-          };
-        }
+      if (aiResult.blocks && aiResult.blocks.length > 0) {
+        aiResult.blocks.forEach((block) => {
+          const startMins = nextStartMinutes < 720 ? nextStartMinutes : 60;
+          
+          let colorClass = colorPalettes[0];
+          if (block.colorCategory === 'pastel-blue') colorClass = colorPalettes[0];
+          else if (block.colorCategory === 'pastel-green') colorClass = colorPalettes[1];
+          else if (block.colorCategory === 'pastel-purple') colorClass = colorPalettes[2];
+          else if (block.colorCategory === 'neutral-gray') {
+            colorClass = {
+              light: 'bg-slate-100/90 text-slate-600 border-slate-300/80 border-dashed hover:bg-slate-200/70',
+              dark: 'dark:bg-zinc-900/60 dark:text-zinc-300 dark:border-zinc-700/60 dark:border-dashed dark:hover:bg-zinc-800/60',
+              zen: 'bg-[var(--color-zen-gray)] text-zinc-700 dark:bg-[var(--color-zen-dark-gray)] dark:text-zinc-300 border-zinc-200/40 border-dashed'
+            };
+          }
 
-        const taskBlock = {
-          id: block.id,
-          title: block.title,
-          duration: block.durationMinutes,
-          type: block.type === 'focus' ? 'Focus' : block.type === 'rest' ? 'Break' : 'Buffer',
-          startTime: minutesToTimeString(startMins),
-          startMinutes: startMins,
-          description: block.type === 'rest' ? 'Stretch, hydrate, breathe.' : block.type === 'buffer' ? 'Transition cushion.' : 'Scheduled task block.',
-          initiation_step: block.initiation_step,
-          ambient_metadata: block.ambient_metadata,
-          colorClass: colorClass,
-        };
-        newBlocks.push(taskBlock);
-        
-        nextStartMinutes = startMins + block.durationMinutes;
-      });
+          const taskBlock = {
+            id: block.id,
+            title: block.title,
+            duration: block.durationMinutes,
+            type: block.type === 'focus' ? 'Focus' : block.type === 'rest' ? 'Break' : 'Buffer',
+            startTime: minutesToTimeString(startMins),
+            startMinutes: startMins,
+            description: block.type === 'rest' ? 'Stretch, hydrate, breathe.' : block.type === 'buffer' ? 'Transition cushion.' : 'Scheduled task block.',
+            initiation_step: block.initiation_step,
+            ambient_metadata: block.ambient_metadata,
+            colorClass: colorClass,
+          };
+          newBlocks.push(taskBlock);
+          
+          nextStartMinutes = startMins + block.durationMinutes;
+        });
+      }
 
       const updatedBlocks = [...blocks, ...newBlocks];
       setBlocks(updatedBlocks);

@@ -3,9 +3,57 @@ import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
 const apiKey = import.meta.env.VITE_GEMINI_API_KEY || '';
 const genAI = new GoogleGenerativeAI(apiKey);
 
+export const SYSTEM_PROMPT_AGENT_A = `
+You are Agent A (Emotional Triage & Budget Guardrail for ADHD Execution).
+
+YOUR INPUT: User raw input text (string).
+
+YOUR GOALS:
+1. Assess Overwhelm: Evaluate if the user is in an acute state of panic, extreme cognitive fatigue, or high overwhelm.
+2. Calculate Cognitive Load Points (1–8 daily budget limit):
+   - Small task = 1 point
+   - Medium task = 2 points
+   - High-friction task = 3-4 points
+3. Budget Management: Total capacity is 8 points. Move excess tasks to overflow.
+
+OUTPUT REQUIREMENTS: Return ONLY valid JSON matching this schema:
+{
+  "isOverwhelmed": boolean,
+  "triageAction": { "groundingStep": string | null },
+  "approvedTasks": [{ "id": string, "text": string, "estimatedMinutes": number, "points": number }],
+  "overflowTasks": [{ "id": string, "text": string, "reason": string }]
+}
+`;
+
+export const SYSTEM_PROMPT_AGENT_B = `
+You are Agent B (ADHD Execution Planner & Breakdown Engine).
+
+YOUR INPUT: Array of approved tasks from Agent A.
+
+YOUR GOALS:
+1. Chunk Focus Blocks (>60 min): Split high-cognitive focus tasks into 45-minute focus blocks separated by 15-minute rest blocks.
+2. Add Transition Cushioning: Frame high-friction transitions with neutral 10–15 minute buffer blocks.
+3. Generate Initiation Micro-Step: Attach EXACTLY ONE starting pill (e.g., "⚡ Open textbook").
+4. Recommend Dopamine Audio Track: Assign optimal audio profile ("brown_noise", "upbeat_lofi", "nature_ambient", "silence").
+
+OUTPUT REQUIREMENTS: Return ONLY valid JSON matching this schema:
+{
+  "schedule": [
+    {
+      "id": string,
+      "title": string,
+      "type": "focus" | "rest" | "buffer",
+      "durationMinutes": number,
+      "colorPalette": "blue" | "emerald" | "purple" | "neutral",
+      "initiationPill": string | null,
+      "audioTrack": "brown_noise" | "upbeat_lofi" | "nature_ambient" | "silence"
+    }
+  ]
+}
+`;
+
 const SYSTEM_INSTRUCTION = `
-[OBJECTIVE]
-You are Agent A — the cognitive filter and intake router for an ADHD planner. Your job is to evaluate user input, assess emotional capacity, enforce cognitive load guardrails, and route items into the correct output buckets.
+${SYSTEM_PROMPT_AGENT_A}
 
 [STEP 1: EMOTIONAL TRIAGE INTERCEPT]
 Analyze the text for anxiety, severe paralysis, or panic (e.g., "I'm stuck," "everything is a mess," "I can't function").
@@ -32,6 +80,7 @@ Also estimate a reasonable duration_minutes for each task based on context.
 [OUTPUT CONTRACT]
 You must output a strict, valid JSON object matching the provided schema exactly. No markdown, no commentary, no wrapper — just the JSON object.
 `;
+
 
 const responseSchema = {
   type: SchemaType.OBJECT,
@@ -149,8 +198,18 @@ export async function generateCognitiveSchedule(userInput) {
     } else if (lowerInput.includes('1.5 hours') || lowerInput.includes('90 min')) {
       duration = 90;
     }
+    const studyClause = userInput.split(/\band then\b|\band\b|\bbut\b|,|;/i)
+      .map(s => s.trim())
+      .find(s => /study|chemistry/i.test(s)) || userInput.trim();
+    const studyTitle = studyClause
+      .replace(/\b(for\s+)?\d+(\.\d+)?\s*(hours?|h|minutes?|mins?|m)\b/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(' ')
+      .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ') || 'Study Session';
     parsedTasks.push({
-      title: 'Study Organic Chemistry',
+      title: studyTitle,
       duration_minutes: duration,
       cognitive_cost: 3
     });
