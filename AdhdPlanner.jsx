@@ -22,6 +22,21 @@ export default function AdhdPlanner() {
   const [overflowTasks, setOverflowTasks] = useState([]);
   const [isOverflowOpen, setIsOverflowOpen] = useState(true);
 
+  // New states for features
+  const [completedBlockIds, setCompletedBlockIds] = useState(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem('adhd_completed_blocks') || '[]'));
+    } catch {
+      return new Set();
+    }
+  });
+  const [isWinsShelfOpen, setIsWinsShelfOpen] = useState(true);
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = React.useRef(null);
+  const voiceTimeoutRef = React.useRef(null);
+  const transcriptRef = React.useRef('');
+  const handleAddBlockRef = React.useRef(null);
+
   const [mindDumpsList, setMindDumpsList] = useState([
     { id: 1, text: 'Email professor about extension' },
     { id: 2, text: 'Buy laundry detergent' },
@@ -31,27 +46,27 @@ export default function AdhdPlanner() {
     {
       light: 'bg-blue-50/90 text-blue-900 border-blue-200/60 hover:bg-blue-100/80',
       dark: 'dark:bg-blue-950/40 dark:text-blue-200 dark:border-blue-900/40 dark:hover:bg-blue-950/60',
-      zen: 'bg-[var(--color-zen-blue)] text-blue-950 dark:bg-[var(--color-zen-dark-blue)] dark:text-blue-100 border-blue-200/40',
+      zen: 'bg-[var(--color-zen-blue)] text-blue-950 dark:bg-black dark:text-zinc-100 border-blue-200/40 dark:border-zinc-800',
     },
     {
       light: 'bg-emerald-50/90 text-emerald-900 border-emerald-200/60 hover:bg-emerald-100/80',
       dark: 'dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-900/40 dark:hover:bg-emerald-950/60',
-      zen: 'bg-[var(--color-zen-emerald)] text-emerald-950 dark:bg-[var(--color-zen-dark-emerald)] dark:text-emerald-100 border-emerald-200/40',
+      zen: 'bg-[var(--color-zen-emerald)] text-emerald-950 dark:bg-black dark:text-zinc-100 border-emerald-200/40 dark:border-zinc-800',
     },
     {
       light: 'bg-purple-50/90 text-purple-900 border-purple-200/60 hover:bg-purple-100/80',
       dark: 'dark:bg-purple-950/40 dark:text-purple-200 dark:border-purple-900/40 dark:hover:bg-purple-950/60',
-      zen: 'bg-[var(--color-zen-purple)] text-purple-950 dark:bg-[var(--color-zen-dark-purple)] dark:text-purple-100 border-purple-200/40',
+      zen: 'bg-[var(--color-zen-purple)] text-purple-950 dark:bg-black dark:text-zinc-100 border-purple-200/40 dark:border-zinc-800',
     },
     {
       light: 'bg-amber-50/90 text-amber-900 border-amber-200/60 hover:bg-amber-100/80',
       dark: 'dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900/40 dark:hover:bg-amber-950/60',
-      zen: 'bg-[var(--color-zen-amber)] text-amber-950 dark:bg-[var(--color-zen-dark-amber)] dark:text-amber-100 border-amber-200/40',
+      zen: 'bg-[var(--color-zen-amber)] text-amber-950 dark:bg-black dark:text-zinc-100 border-amber-200/40 dark:border-zinc-800',
     },
     {
       light: 'bg-rose-50/90 text-rose-900 border-rose-200/60 hover:bg-rose-100/80',
       dark: 'dark:bg-rose-950/40 dark:text-rose-200 dark:border-rose-900/40 dark:hover:bg-rose-950/60',
-      zen: 'bg-[var(--color-zen-rose)] text-rose-950 dark:bg-[var(--color-zen-dark-rose)] dark:text-rose-100 border-rose-200/40',
+      zen: 'bg-[var(--color-zen-rose)] text-rose-950 dark:bg-black dark:text-zinc-100 border-rose-200/40 dark:border-zinc-800',
     },
   ];
 
@@ -109,6 +124,71 @@ export default function AdhdPlanner() {
   };
 
   // Load schedule on mount
+  useEffect(() => {
+    localStorage.setItem('adhd_completed_blocks', JSON.stringify([...completedBlockIds]));
+  }, [completedBlockIds]);
+
+  // Keep ref up to date for setTimeout in voice input
+  useEffect(() => {
+    handleAddBlockRef.current = handleAddBlock;
+  });
+
+  // Voice recognition setup
+  useEffect(() => {
+    if (typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      recognitionRef.current = new SpeechRecognition();
+      recognitionRef.current.continuous = false;
+      recognitionRef.current.interimResults = true;
+
+      recognitionRef.current.onresult = (event) => {
+        const current = Array.from(event.results)
+          .map(result => result[0].transcript)
+          .join('');
+        
+        transcriptRef.current = current;
+        setMindDump(current);
+
+        if (voiceTimeoutRef.current) clearTimeout(voiceTimeoutRef.current);
+        voiceTimeoutRef.current = setTimeout(() => {
+          recognitionRef.current?.stop();
+        }, 2000); // Wait 2s of silence to stop and trigger onend
+      };
+
+      recognitionRef.current.onerror = (e) => {
+        console.error("Speech error", e.error);
+        setIsListening(false);
+      };
+
+      recognitionRef.current.onend = () => {
+        setIsListening(false);
+        const finalInput = transcriptRef.current.trim();
+        if (finalInput) {
+          if (handleAddBlockRef.current) handleAddBlockRef.current(null, finalInput);
+        }
+        transcriptRef.current = '';
+      };
+    }
+  }, []);
+
+  const toggleVoiceInput = () => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      if (voiceTimeoutRef.current) clearTimeout(voiceTimeoutRef.current);
+    } else {
+      if (voiceTimeoutRef.current) clearTimeout(voiceTimeoutRef.current);
+      setMindDump('');
+      transcriptRef.current = '';
+      try {
+        recognitionRef.current?.start();
+        setIsListening(true);
+      } catch (e) {
+        console.warn("Could not start speech recognition", e);
+      }
+    }
+  };
+
   useEffect(() => {
     async function loadData() {
       try {
@@ -204,9 +284,9 @@ export default function AdhdPlanner() {
     loadData();
   }, []);
 
-  const handleAddBlock = async (e) => {
+  const handleAddBlock = async (e, forceText) => {
     if (e) e.preventDefault();
-    const taskInput = mindDump.trim();
+    const taskInput = (forceText || mindDump).trim();
     if (!taskInput) return;
 
     try {
@@ -237,9 +317,20 @@ export default function AdhdPlanner() {
       }
 
       setUiState('schedule');
-      let nextStartMinutes = blocks.length > 0
-        ? Math.max(...blocks.map((b) => b.startMinutes + b.duration))
-        : 60; // Start at 60 (9:00 AM) if first block
+
+      // Check if user requested a specific start time (e.g. from 6pm onwards)
+      let nextStartMinutes;
+      if (typeof aiResult.requested_start_minutes === 'number' && !isNaN(aiResult.requested_start_minutes)) {
+        nextStartMinutes = aiResult.requested_start_minutes;
+      } else {
+        const now = new Date();
+        const currentTotal = now.getHours() * 60 + now.getMinutes();
+        const startTotal = 8 * 60; // 8:00 AM baseline
+        nextStartMinutes = currentTotal - startTotal;
+        if (nextStartMinutes < 0 || nextStartMinutes > 720) {
+          nextStartMinutes = 60; // Default to 9:00 AM if outside timeline
+        }
+      }
 
       const newBlocks = [];
       
@@ -277,12 +368,11 @@ export default function AdhdPlanner() {
         });
       }
 
-      const updatedBlocks = [...blocks, ...newBlocks];
-      setBlocks(updatedBlocks);
+      setBlocks(newBlocks);
       setMindDump('');
 
       const todayStr = new Date().toISOString().split('T')[0];
-      const blocksToSave = updatedBlocks.map(b => ({
+      const blocksToSave = newBlocks.map(b => ({
         id: b.id,
         title: b.title,
         durationMinutes: b.duration,
@@ -320,6 +410,62 @@ export default function AdhdPlanner() {
     setOverflowTasks(prev => prev.filter(t => t.title !== taskTitle));
   };
 
+  const toggleCompleted = (e, blockId) => {
+    e.stopPropagation();
+    setCompletedBlockIds(prev => {
+      const next = new Set(prev);
+      if (next.has(blockId)) next.delete(blockId);
+      else next.add(blockId);
+      return next;
+    });
+  };
+
+  const handleRescueDay = async () => {
+    // 1. Find all incomplete blocks that are in the past (overdue)
+    const incompleteBlocks = blocks.filter(b => !completedBlockIds.has(b.id));
+    const completedBlocks = blocks.filter(b => completedBlockIds.has(b.id));
+
+    if (incompleteBlocks.length === 0) return;
+
+    // Start rescheduling from NOW
+    let nextStartMins = currentMinutesFromStart;
+    
+    // Sort incomplete blocks by their original order (startMinutes)
+    incompleteBlocks.sort((a, b) => a.startMinutes - b.startMinutes);
+
+    const rescheduledIncomplete = incompleteBlocks.map(b => {
+      const updated = {
+        ...b,
+        startMinutes: nextStartMins,
+        startTime: minutesToTimeString(nextStartMins)
+      };
+      nextStartMins += b.duration;
+      return updated;
+    });
+
+    const newBlocks = [...completedBlocks, ...rescheduledIncomplete];
+    // Re-sort by startMinutes for rendering consistency
+    newBlocks.sort((a, b) => a.startMinutes - b.startMinutes);
+    
+    setBlocks(newBlocks);
+
+    // Persist shifted schedule
+    try {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const blocksToSave = newBlocks.map(b => ({
+        id: b.id,
+        title: b.title,
+        durationMinutes: b.duration,
+        type: b.type === 'Focus' ? 'focus' : b.type === 'Break' ? 'rest' : 'buffer',
+        initiation_step: b.initiation_step,
+        ambient_metadata: b.ambient_metadata
+      }));
+      await saveSchedule(MOCK_USER_ID, blocksToSave, todayStr);
+    } catch (err) {
+      console.error("Failed to save rescued schedule:", err);
+    }
+  };
+
   const activeBlock = blocks.find(
     (b) => currentMinutesFromStart >= b.startMinutes && currentMinutesFromStart < b.startMinutes + b.duration
   ) || blocks.find((b) => b.startMinutes > currentMinutesFromStart) || blocks[0];
@@ -354,10 +500,10 @@ export default function AdhdPlanner() {
 
   return (
     <div className={isDarkMode ? 'dark' : ''}>
-      <div className="min-h-screen bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-200 transition-colors duration-300 font-sans antialiased flex flex-col items-center">
+      <div className="h-screen w-screen overflow-hidden bg-slate-50 dark:bg-zinc-950 text-slate-800 dark:text-zinc-200 transition-colors duration-300 font-sans antialiased flex flex-col items-center">
         
         {uiState === 'triage' ? (
-          <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-between p-8 md:p-12 transition-all duration-500 relative overflow-hidden select-none">
+          <div className="h-screen w-screen overflow-hidden bg-zinc-950 text-zinc-100 flex flex-col items-center justify-between p-8 md:p-12 transition-all duration-500 relative select-none">
             {/* Calming abstract gradient background */}
             <div className="absolute top-[-20%] left-[-20%] w-[60%] h-[60%] rounded-full bg-purple-900/10 blur-[120px] pointer-events-none" />
             <div className="absolute bottom-[-20%] right-[-20%] w-[60%] h-[60%] rounded-full bg-indigo-900/10 blur-[120px] pointer-events-none" />
@@ -420,10 +566,10 @@ export default function AdhdPlanner() {
             </div>
           </div>
         ) : isZenMode ? (
-          <div className={`min-h-screen w-full flex flex-col justify-between p-8 transition-all duration-500 ${
+          <div className={`h-screen w-screen overflow-hidden flex flex-col justify-between p-8 transition-all duration-500 ${
             activeBlock 
               ? activeBlock.colorClass.zen
-              : 'bg-slate-50 text-slate-800 dark:bg-zinc-950 dark:text-zinc-200'
+              : 'bg-slate-50 text-slate-800 dark:bg-black dark:text-zinc-100'
           }`}>
             <header className="flex justify-between items-center w-full max-w-4xl mx-auto">
               <span className="text-xs uppercase tracking-widest font-bold opacity-60">Zen Mode Active</span>
@@ -438,10 +584,23 @@ export default function AdhdPlanner() {
             <div className="flex-1 flex flex-col items-center justify-center text-center max-w-2xl mx-auto my-12">
               {activeBlock ? (
                 <>
-                  <div className="text-[80px] md:text-[120px] font-extrabold tracking-tighter leading-none font-mono opacity-20 mb-8 select-none">
-                    {minutesToTimeString(currentMinutesFromStart)}
+                  <div className="relative mb-8 select-none flex items-center justify-center">
+                    {/* Ring Background */}
+                    <svg className="absolute w-[280px] h-[280px] md:w-[320px] md:h-[320px] -rotate-90 opacity-10 text-current" viewBox="0 0 260 260">
+                      <circle cx="130" cy="130" r="120" stroke="currentColor" strokeWidth="8" fill="none" />
+                    </svg>
+                    {/* Ring Progress */}
+                    <svg className="absolute w-[280px] h-[280px] md:w-[320px] md:h-[320px] -rotate-90 text-current transition-all duration-1000 ease-linear" viewBox="0 0 260 260">
+                      <circle cx="130" cy="130" r="120" stroke="currentColor" strokeWidth="8" fill="none"
+                              strokeDasharray="753.98"
+                              strokeDashoffset={753.98 - (Math.min(1, Math.max(0, (currentMinutesFromStart - activeBlock.startMinutes) / activeBlock.duration)) * 753.98)} 
+                              strokeLinecap="round" />
+                    </svg>
+                    <div className="text-[60px] md:text-[80px] font-extrabold tracking-tighter leading-none font-mono opacity-80 z-10">
+                      {minutesToTimeString(currentMinutesFromStart)}
+                    </div>
                   </div>
-                  <span className="text-xs font-semibold uppercase tracking-widest px-3 py-1.5 rounded-full bg-white/30 dark:bg-black/30 backdrop-blur-xs mb-6">
+                  <span className="text-xs font-semibold uppercase tracking-widest px-3 py-1.5 rounded-full bg-white/30 dark:bg-black/30 backdrop-blur-xs mb-6 relative z-10">
                     {activeBlock.type} Block ({activeBlock.duration} mins)
                   </span>
                   <h2 className="text-4xl md:text-5xl font-bold tracking-tight mb-4">{activeBlock.title}</h2>
@@ -480,6 +639,13 @@ export default function AdhdPlanner() {
                   <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">
                     Cognitive Flow
                   </h1>
+                  <button
+                    onClick={handleRescueDay}
+                    className="ml-2 px-3 py-1.5 text-[10px] font-bold rounded-full bg-indigo-100/80 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-200/80 dark:hover:bg-indigo-800/50 transition-all flex items-center gap-1.5 shadow-xs cursor-pointer active:scale-95"
+                    title="Shifts overdue incomplete tasks to start from now"
+                  >
+                    <span>🚀 Rescue My Day</span>
+                  </button>
                   {overflowTasks.length > 0 && (
                     <span className="px-2.5 py-1 text-[11px] font-bold rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40 flex items-center gap-1 animate-pulse">
                       <span>🧠 Overflow:</span>
@@ -569,12 +735,12 @@ export default function AdhdPlanner() {
             </header>
 
             {/* Main Layout */}
-            <main className="w-full max-w-4xl px-6 py-6 flex-1 flex flex-col md:flex-row gap-6 mb-24">
+            <main className="w-full max-w-4xl px-6 py-4 flex-1 flex flex-col md:flex-row gap-6 overflow-hidden min-h-0 pb-20">
               
               {/* Spatial Timeline Column */}
-              <div className="flex-1 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 p-6 shadow-xs flex flex-col">
-                <div className="flex justify-between items-center mb-6">
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-50">
+              <div className="flex-1 bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200/80 dark:border-zinc-800/80 p-5 shadow-xs flex flex-col min-h-0 overflow-hidden">
+                <div className="flex justify-between items-center mb-4 shrink-0">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-zinc-50">
                     Today's Spatial Timeline (8 AM – 8 PM)
                   </h2>
                   <div className="flex items-center gap-2 text-xs text-slate-400 dark:text-zinc-500">
@@ -584,8 +750,8 @@ export default function AdhdPlanner() {
                 </div>
 
                 {/* Scrollable Container */}
-                <div className="relative overflow-y-auto max-h-[620px] border border-slate-100 dark:border-zinc-800/80 rounded-xl bg-slate-50/50 dark:bg-zinc-950/30 pr-2">
-                  <div className="relative flex min-w-[500px]" style={{ height: `${12 * 120}px` }}>
+                <div className="relative overflow-y-auto overflow-x-hidden flex-1 border border-slate-100 dark:border-zinc-800/80 rounded-xl bg-slate-50/50 dark:bg-zinc-950/30 pr-2 min-h-0">
+                  <div className="relative flex w-full" style={{ height: `${12 * 120}px` }}>
                     
                     {/* Time Labels */}
                     <div className="w-20 select-none border-r border-slate-100 dark:border-zinc-900 pr-3 text-right flex flex-col justify-between py-0 z-10 bg-slate-50/90 dark:bg-zinc-950/40 backdrop-blur-xs">
@@ -623,10 +789,13 @@ export default function AdhdPlanner() {
                         const baseHeight = block.duration * scale;
                         const isExpanded = expandedBlockIds.has(block.id);
                         const isPassed = currentMinutesFromStart >= (block.startMinutes + block.duration);
+                        const isCompleted = completedBlockIds.has(block.id);
 
-                        const blockColorClass = isPassed
-                          ? 'bg-slate-200/50 text-slate-400 border-slate-300/30 dark:bg-zinc-900/40 dark:text-zinc-600 dark:border-zinc-800/30'
-                          : `${block.colorClass.light} ${block.colorClass.dark}`;
+                        const blockColorClass = isCompleted 
+                          ? 'bg-emerald-50/40 text-emerald-600/70 border-emerald-200/40 dark:bg-emerald-950/20 dark:text-emerald-500/50 dark:border-emerald-900/30'
+                          : isPassed
+                            ? 'bg-slate-200/50 text-slate-400 border-slate-300/30 dark:bg-zinc-900/40 dark:text-zinc-600 dark:border-zinc-800/30'
+                            : `${block.colorClass.light} ${block.colorClass.dark}`;
 
                         const recAudio = block.ambient_metadata?.recommended_audio;
 
@@ -634,11 +803,11 @@ export default function AdhdPlanner() {
                           <div
                             key={block.id}
                             onClick={(e) => toggleExpand(block, e)}
-                            className={`absolute left-4 right-4 rounded-xl border p-3 flex flex-col justify-start transition-all duration-200 group cursor-pointer ${blockColorClass}`}
+                            className={`absolute left-3.5 w-[calc(100%-28px)] rounded-xl border px-3 py-1.5 flex flex-col justify-start transition-all duration-200 group cursor-pointer shadow-2xs ${blockColorClass}`}
                             style={{
-                              top: `${top}px`,
-                              minHeight: `${baseHeight}px`,
-                              height: isExpanded ? 'auto' : `${baseHeight}px`,
+                              top: `${top + 3}px`,
+                              minHeight: `${Math.max(baseHeight - 6, 20)}px`,
+                              height: isExpanded ? 'auto' : `${Math.max(baseHeight - 6, 20)}px`,
                               zIndex: isExpanded ? 30 : 10,
                               overflow: isExpanded ? 'visible' : 'hidden',
                             }}
@@ -650,37 +819,54 @@ export default function AdhdPlanner() {
                                 e.stopPropagation();
                                 deleteBlock(block.id);
                               }}
-                              className="opacity-0 group-hover:opacity-100 absolute top-2.5 right-2.5 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 transition-all p-1 rounded-md bg-white/50 dark:bg-zinc-950/50 z-40"
+                              className="opacity-0 group-hover:opacity-100 absolute top-2 right-2 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 transition-all p-0.5 rounded-md bg-white/50 dark:bg-zinc-950/50 z-40"
                               aria-label="Delete block"
                             >
-                              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.3} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                               </svg>
                             </button>
 
                             {/* Main Content Header */}
-                            <div className="flex justify-between items-start pr-6">
-                              <span className="font-semibold text-sm tracking-tight flex items-center gap-1.5">
-                                {block.title}
-                                {recAudio && (
-                                  <span className="inline-flex items-center text-xs opacity-80" title={`Audio: ${recAudio}`}>
-                                    {recAudio === 'brown_noise' ? '🎚️' : 
-                                     recAudio === 'upbeat_lofi' ? '🎵' : 
-                                     recAudio === 'nature_ambient' ? '🌲' : '🔇'}
-                                  </span>
-                                )}
-                              </span>
-                              <span className="text-[10px] uppercase tracking-wider font-semibold opacity-70">
+                            <div className="flex justify-between items-start pr-5">
+                              <div className="flex items-start gap-2">
+                                <button
+                                  onClick={(e) => toggleCompleted(e, block.id)}
+                                  className={`mt-0.5 shrink-0 w-4 h-4 rounded-full border flex items-center justify-center transition-all cursor-pointer shadow-xs ${
+                                    isCompleted 
+                                      ? 'bg-emerald-500 border-emerald-500 text-white' 
+                                      : 'border-slate-300 dark:border-zinc-600 hover:border-emerald-400 dark:hover:border-emerald-500 bg-white/50 dark:bg-zinc-900/50'
+                                  }`}
+                                  title={isCompleted ? "Mark as uncompleted" : "Mark as completed"}
+                                >
+                                  {isCompleted && (
+                                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                    </svg>
+                                  )}
+                                </button>
+                                <span className={`font-semibold text-xs tracking-tight flex items-center gap-1 ${isCompleted ? 'line-through opacity-70' : ''}`}>
+                                  {block.title}
+                                  {recAudio && !isCompleted && (
+                                    <span className="inline-flex items-center text-[10px] opacity-80" title={`Audio: ${recAudio}`}>
+                                      {recAudio === 'brown_noise' ? '🎚️' : 
+                                       recAudio === 'upbeat_lofi' ? '🎵' : 
+                                       recAudio === 'nature_ambient' ? '🌲' : '🔇'}
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                              <span className="text-[10px] uppercase tracking-wider font-semibold opacity-75 shrink-0 ml-1.5">
                                 {block.startTime} · {block.duration}m
                               </span>
                             </div>
 
                             {/* Micro-Action Initiation Step Pill */}
                             {block.initiation_step && (
-                              <div className="mt-2 flex">
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 border border-indigo-200/60 dark:border-indigo-800/40 shadow-2xs max-w-full">
-                                  <span className="flex h-1.5 w-1.5 items-center justify-center rounded-full bg-indigo-500 animate-pulse shrink-0" />
-                                  <span className="truncate max-w-[220px] md:max-w-[320px]" title={block.initiation_step}>
+                              <div className="mt-1 flex">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 border border-indigo-200/60 dark:border-indigo-800/40 shadow-2xs max-w-full">
+                                  <span className="flex h-1 w-1 items-center justify-center rounded-full bg-indigo-500 animate-pulse shrink-0" />
+                                  <span className="truncate max-w-[180px] md:max-w-[280px]" title={block.initiation_step}>
                                     {block.initiation_step}
                                   </span>
                                 </span>
@@ -688,19 +874,19 @@ export default function AdhdPlanner() {
                             )}
 
                             {(baseHeight >= 100 || isExpanded) && !block.initiation_step && block.description && (
-                              <p className="text-xs mt-2 opacity-80 line-clamp-3 leading-relaxed">
+                              <p className="text-[11px] mt-1 opacity-75 line-clamp-2 leading-tight">
                                 {block.description}
                               </p>
                             )}
 
-                            <div className="mt-auto pt-2 flex items-center justify-between opacity-70">
-                              <div className="flex items-center gap-1.5">
-                                <span className="w-1.5 h-1.5 rounded-full bg-current"></span>
-                                <span className="text-[10px] font-bold tracking-wider uppercase">{block.type}</span>
+                            <div className="mt-auto pt-1 flex items-center justify-between opacity-70">
+                              <div className="flex items-center gap-1">
+                                <span className="w-1 h-1 rounded-full bg-current"></span>
+                                <span className="text-[9px] font-bold tracking-wider uppercase">{block.type}</span>
                               </div>
                               {recAudio && recAudio !== 'silence' && (
                                 <span className="text-[9px] font-semibold uppercase tracking-wider opacity-60">
-                                  Click to listen ({recAudio.replace('_', ' ')})
+                                  ({recAudio.replace('_', ' ')})
                                 </span>
                               )}
                             </div>
@@ -725,8 +911,8 @@ export default function AdhdPlanner() {
                 </div>
               </div>
 
-              {/* Right Column: Mind Dump & Overflow Drawer */}
-              <div className="w-full md:w-80 flex flex-col gap-6">
+              {/* Right Column: Working Memory & Overflow */}
+              <div className="w-full md:w-80 flex flex-col gap-4 overflow-y-auto min-h-0 pr-1 shrink-0">
                 
                 {/* Visual Overflow Drawer Card (Product Upgrade 2) */}
                 {overflowTasks.length > 0 && (
@@ -767,6 +953,44 @@ export default function AdhdPlanner() {
                           </li>
                         ))}
                       </ul>
+                    )}
+                  </div>
+                )}
+
+                {/* Momentum Shelf (Wins Log) */}
+                {completedBlockIds.size > 0 && (
+                  <div className="bg-emerald-50/80 dark:bg-emerald-950/30 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/40 p-5 shadow-xs relative overflow-hidden shrink-0">
+                    <div className="absolute top-[-20%] right-[-10%] w-[50%] h-[50%] rounded-full bg-emerald-400/10 blur-[40px] pointer-events-none" />
+                    
+                    <div className="flex justify-between items-center mb-3 relative z-10">
+                      <div className="flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-900 dark:text-emerald-200">
+                          Momentum Shelf ({completedBlockIds.size} Wins)
+                        </h3>
+                      </div>
+                      <button
+                        onClick={() => setIsWinsShelfOpen(!isWinsShelfOpen)}
+                        className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider hover:underline cursor-pointer"
+                      >
+                        {isWinsShelfOpen ? 'Hide' : 'View'}
+                      </button>
+                    </div>
+
+                    {isWinsShelfOpen && (
+                      <div className="flex flex-wrap gap-2 relative z-10">
+                        {blocks.filter(b => completedBlockIds.has(b.id)).map(block => (
+                          <div 
+                            key={`win-${block.id}`}
+                            className="text-[10px] font-bold px-2.5 py-1.5 rounded-lg bg-emerald-100/70 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/40 shadow-xs flex items-center gap-1.5"
+                          >
+                            <svg className="w-3 h-3 text-emerald-500 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                            </svg>
+                            <span className="truncate max-w-[120px]" title={block.title}>{block.title}</span>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </div>
                 )}
@@ -841,19 +1065,38 @@ export default function AdhdPlanner() {
 
             {/* Sticky Bottom Schedule Bar */}
             <div className="fixed bottom-0 left-0 right-0 bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md border-t border-slate-200/80 dark:border-zinc-900/80 py-4 px-6 flex justify-center z-30 shadow-lg">
-              <form onSubmit={handleAddBlock} className="w-full max-w-2xl flex items-center gap-3">
+              <form onSubmit={handleAddBlock} className="w-full max-w-2xl flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleVoiceInput}
+                  className={`p-2.5 rounded-xl border transition-all flex items-center justify-center cursor-pointer shrink-0 shadow-xs ${
+                    isListening 
+                      ? 'bg-rose-100 border-rose-300 text-rose-600 dark:bg-rose-900/40 dark:border-rose-700/60 dark:text-rose-400 animate-pulse' 
+                      : 'bg-slate-100 border-slate-200 text-slate-500 hover:bg-slate-200 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                  }`}
+                  title={isListening ? "Listening... (Click to stop)" : "Hands-free voice scheduling"}
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                  </svg>
+                </button>
                 <div className="flex-1 relative">
                   <input
                     type="text"
+                    id="mindDumpInput"
                     value={mindDump}
                     onChange={(e) => setMindDump(e.target.value)}
-                    placeholder="Type task or thoughts (e.g., 'Study organic chemistry for 2 hours')..."
-                    className="w-full bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 focus:border-indigo-400 dark:focus:border-indigo-600 focus:outline-hidden text-sm px-4 py-2.5 rounded-xl text-slate-800 dark:text-zinc-200 placeholder-slate-400 dark:placeholder-zinc-500 transition-all shadow-2xs"
+                    placeholder={isListening ? "Listening (auto-submits on silence)..." : "Type task or thoughts (e.g., 'Study organic chemistry for 2 hours')..."}
+                    className={`w-full border focus:outline-hidden text-sm px-4 py-2.5 rounded-xl transition-all shadow-2xs ${
+                      isListening 
+                        ? 'bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-950/20 dark:border-rose-900/40 dark:text-rose-100 placeholder-rose-400/70 dark:placeholder-rose-500/70 focus:border-rose-400' 
+                        : 'bg-slate-50 dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 focus:border-indigo-400 dark:focus:border-indigo-600 text-slate-800 dark:text-zinc-200 placeholder-slate-400 dark:placeholder-zinc-500'
+                    }`}
                   />
                 </div>
                 <button
                   type="submit"
-                  className="bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-all font-semibold text-sm px-5 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer shadow-xs active:scale-[0.98]"
+                  className="bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-all font-semibold text-sm px-5 py-2.5 rounded-xl flex items-center gap-2 cursor-pointer shadow-xs active:scale-[0.98] shrink-0"
                 >
                   <span>Schedule</span>
                 </button>

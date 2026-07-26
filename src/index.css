@@ -2,22 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
-@theme {
-  --color-zen-gray: #f4f4f5;
-  --color-zen-dark-gray: #27272a;
+html, body, #root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
 }
 
 :root {
+  --color-zen-gray: #f4f4f5;
+  --color-zen-dark-gray: #000000;
   --color-zen-blue: #dbeafe;
-  --color-zen-dark-blue: #172554;
+  --color-zen-dark-blue: #000000;
   --color-zen-emerald: #d1fae5;
-  --color-zen-dark-emerald: #064e3b;
+  --color-zen-dark-emerald: #000000;
   --color-zen-purple: #f3e8ff;
-  --color-zen-dark-purple: #581c87;
+  --color-zen-dark-purple: #000000;
   --color-zen-amber: #fef3c7;
-  --color-zen-dark-amber: #78350f;
+  --color-zen-dark-amber: #000000;
   --color-zen-rose: #ffe4e6;
-  --color-zen-dark-rose: #4c0519;
+  --color-zen-dark-rose: #000000;
 }
 
 @keyframes breathe {
